@@ -1,0 +1,164 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>汉文探赜 · 现代汉语学习</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <div class="frame">
+    <div class="fret fret-top" aria-hidden="true"></div>
+
+    <div class="shell">
+      <!-- 侧边栏：功能导航 -->
+      <aside class="sidebar">
+        <div class="brand">
+          <span class="seal" aria-hidden="true">
+            <svg viewBox="0 0 44 44" role="img" aria-label="汉">
+              <g fill="none" stroke="#f6efe1" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M11.5 10.6 q-2.4 2.4 -0.9 5.5" />
+                <path d="M10.8 20.3 q-2.4 2.4 -0.9 5.5" />
+                <path d="M11.6 30.1 q-2.4 2.4 -0.9 5.5" />
+                <path d="M20.6 8.6 C 19.6 18, 23.6 28.2, 33.6 35.4" />
+                <path d="M21.3 13.7 q7.1 -0.8 10.5 2.4" />
+                <path d="M22.8 19.8 q6.7 -0.8 10.1 2.4" />
+                <path d="M25.7 26.3 q5.9 -0.8 9.1 2.2" />
+              </g>
+            </svg>
+          </span>
+          <div class="brand-text">
+            <span class="brand-name">汉文探赜</span>
+            <span class="brand-tag">探赜索隐 · 稽古揆今</span>
+          </div>
+        </div>
+
+        <div class="nav-group">
+          <span class="nav-label">学习空间</span>
+          <nav class="nav">
+            <button class="nav-item active" data-nav="home">学习台</button>
+            <button class="nav-item" data-nav="quiz">刷题练习</button>
+            <button class="nav-item" data-nav="wrong">错题本</button>
+            <button class="nav-item" data-nav="knowledge">知识图谱</button>
+            <button class="nav-item is-disabled" disabled>组卷练习</button>
+            <button class="nav-item is-disabled" disabled>学习统计</button>
+            <button class="nav-item is-disabled" disabled>AI 辅导</button>
+          </nav>
+        </div>
+
+        <div class="tip-card poem-card">
+          <h3 class="tip-title">每日诗词</h3>
+          <p class="poem-lines" id="poemLines">—</p>
+          <p class="poem-source" id="poemSource">—</p>
+          <button class="poem-more" id="poemMore" type="button">换一首</button>
+        </div>
+
+        <div class="sidebar-foot">共 <span id="totalCount">0</span> 题 · 增订六版</div>
+      </aside>
+
+      <!-- 主内容 -->
+      <main class="main">
+        <div class="topbar">
+          <div class="crumbs">我的学习 <span class="crumb-sep">›</span> <b id="crumb">学习台</b></div>
+          <div class="top-actions"><span class="sync">进度已同步</span></div>
+        </div>
+
+        <div class="head">
+          <p class="greet" id="greet">开卷有益。</p>
+          <h1 class="hero" id="hero">循字入文，由文见意。</h1>
+          <p class="hero-sub" id="pageSub">黄伯荣、廖序东《现代汉语》增订六版</p>
+        </div>
+
+        <!-- 学习台 -->
+        <section id="home" class="screen">
+          <div class="today">
+            <span class="today-tag">今日</span>
+            <div class="today-nums">
+              <div class="tn"><b id="ovDone2">0</b><span>已答 / <i id="ovTotal">0</i> 题</span></div>
+              <div class="tn"><b id="ovPct">0%</b><span>总完成度</span></div>
+              <div class="tn"><b id="ovRate">0%</b><span>正确率</span></div>
+              <div class="tn"><b id="ovWrong">0</b><span>错题</span></div>
+              <div class="tn"><b id="ovStar">0</b><span>重点</span></div>
+            </div>
+            <button class="btn primary today-btn" data-nav="quiz">继续刷题 →</button>
+            <div class="today-bar"><div id="ovFill"></div></div>
+          </div>
+
+          <section class="chapter-section">
+            <h3 class="section-title">各章进度</h3>
+            <div class="chapter-list" id="chapterProgress"></div>
+          </section>
+          <p class="home-note">题目的完成度已计入各章学习进度，进度保存于本机浏览器。</p>
+        </section>
+
+        <!-- 刷题 -->
+        <section id="quiz" class="screen hidden">
+          <section class="controls">
+            <label>章
+              <select id="chapterSel"></select>
+            </label>
+            <label>题型
+              <select id="typeSel"></select>
+            </label>
+            <label>模式
+              <select id="modeSel">
+                <option value="order">顺序</option>
+                <option value="random">随机</option>
+              </select>
+            </label>
+            <label class="chk"><input type="checkbox" id="wrongOnly" /> 只看错题</label>
+            <label class="chk"><input type="checkbox" id="starOnly" /> 只看重点</label>
+          </section>
+
+          <section class="stats" id="stats"></section>
+          <section class="card question-card" id="card"></section>
+
+          <section class="nav">
+            <button id="prevBtn" class="btn">上一题</button>
+            <button id="nextBtn" class="btn primary">下一题</button>
+            <button id="resetBtn" class="btn ghost">重置进度</button>
+          </section>
+
+          <footer class="foot">
+            客观题（单选/多选/判断）与切分标注题自动判分；主观题（填空/名词解释/简答/分析/改错）需自评。
+          </footer>
+        </section>
+
+        <!-- 知识图谱 -->
+        <section id="knowledge" class="screen hidden">
+          <div class="kg-bar">
+            <div class="kg-tabs" id="kgTabs"></div>
+            <span class="kg-tip">按住拖动可平移 · 点击气泡看讲解</span>
+          </div>
+          <div class="kg-layout">
+            <div class="kg-canvas-wrap">
+              <div class="kg-canvas" id="kgCanvas"></div>
+            </div>
+            <aside class="kg-detail" id="kgDetail"></aside>
+          </div>
+        </section>
+      </main>
+    </div>
+
+    <div class="fret fret-bottom" aria-hidden="true"></div>
+
+    <!-- 页脚：左下工具名（书法）、右下日期时间 -->
+    <footer class="footer">
+      <div class="footer-name">汉文探赜</div>
+      <div class="footer-clock">
+        <span id="clockDate">----年--月--日 星期-</span>
+        <span id="clockTime">--:--:--</span>
+      </div>
+    </footer>
+  </div>
+
+  <script src="data.js"></script>
+  <script src="kg-c1.js"></script>
+  <script src="kg-c2.js"></script>
+  <script src="kg-c3.js"></script>
+  <script src="kg-c4.js"></script>
+  <script src="kg-c5.js"></script>
+  <script src="knowledge.js"></script>
+  <script src="quiz.js"></script>
+</body>
+</html>
