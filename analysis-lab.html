@@ -1,0 +1,216 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>分析题实验室 · 现代汉语</title>
+<style>
+  :root {
+    --paper: #f7f2e6;
+    --paper-2: #fbf7ec;
+    --paper-3: #f0e8d6;
+    --ink: #2f2a22;
+    --ink-2: #5c5447;
+    --ink-3: #8f8676;
+    --line: #ddcfb4;
+    --line-2: #e9e0cd;
+    --cinnabar: #a03b2c;
+    --cinnabar-2: #862f23;
+    --jade: #3f5c4f;
+    --ok: #3f7a58;
+    --ok-bg: #eaf1e6;
+    --bad: #a03b2c;
+    --bad-bg: #f6e6e1;
+    --gold: #b3883f;
+    --radius: 12px;
+    --font-serif: "Songti SC", "SimSun", "STSong", "Songti", "Noto Serif CJK SC", serif;
+    --font-kai: "Xingkai SC", "STXingkai", "华文行楷", "KaiTi", "楷体", "STKaiti", serif;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; min-height: 100%; }
+  body {
+    font-family: var(--font-serif);
+    color: var(--ink);
+    background:
+      radial-gradient(1100px 600px at 50% -10%, #fdf9ef 0%, var(--paper) 55%, #f0e8d6 100%);
+    line-height: 1.7;
+    -webkit-font-smoothing: antialiased;
+  }
+  .lab { max-width: 1120px; margin: 0 auto; padding: 28px 22px 60px; }
+  header.hero { border-bottom: 1px solid var(--line); padding-bottom: 18px; margin-bottom: 20px; }
+  .eyebrow { margin: 0 0 4px; color: var(--cinnabar); font-size: 12px; letter-spacing: .18em; }
+  h1 { margin: 0; font-size: 30px; font-weight: 600; letter-spacing: .06em; }
+  .lede { margin: 6px 0 0; color: var(--ink-2); font-size: 14px; }
+  .tabs { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 18px; }
+  .tab {
+    appearance: none; border: 1px solid var(--line); background: var(--paper-2);
+    color: var(--ink-2); border-radius: 999px; padding: 7px 16px; font: inherit;
+    font-size: 14px; cursor: pointer; transition: .16s ease;
+  }
+  .tab:hover { border-color: var(--gold); color: var(--ink); }
+  .tab.active { background: var(--cinnabar); border-color: var(--cinnabar); color: #fff8ef; }
+  main { display: grid; grid-template-columns: minmax(0, 1fr) 250px; gap: 20px; align-items: start; }
+  .card {
+    background: rgba(251, 247, 236, .92); border: 1px solid var(--line);
+    border-radius: var(--radius); padding: 22px 22px 18px;
+    box-shadow: 0 10px 30px rgba(90, 70, 40, .06);
+  }
+  .meta { display: flex; justify-content: space-between; gap: 12px; color: var(--ink-3); font-size: 12px; }
+  .meta b { color: var(--cinnabar); font-weight: 500; }
+  h2 { margin: 10px 0 4px; font-size: 20px; line-height: 1.6; font-weight: 600; }
+  .hint { margin: 0 0 14px; color: var(--ink-3); font-size: 13px; }
+  .workspace { border-top: 1px dashed var(--line); padding-top: 16px; min-height: 120px; }
+  .toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 12px; }
+  .tool-label { color: var(--ink-3); font-size: 12px; margin-right: 2px; }
+  .layer-btn, .sym-btn, .mini-btn {
+    appearance: none; border: 1px solid var(--line); background: var(--paper-2);
+    color: var(--ink-2); border-radius: 8px; padding: 4px 10px; font: inherit;
+    font-size: 12px; cursor: pointer; transition: .15s ease;
+  }
+  .layer-btn:hover, .sym-btn:hover, .mini-btn:hover { border-color: var(--gold); }
+  .layer-btn.active, .sym-btn.active { background: var(--jade); border-color: var(--jade); color: #f7f2e6; }
+  .phrase-line, .token-row {
+    display: flex; align-items: stretch; gap: 0; overflow-x: auto;
+    padding: 8px 2px 12px; scrollbar-width: thin;
+  }
+  .tok {
+    flex: none; min-width: 62px; text-align: center; padding: 9px 12px;
+    border: 1px solid var(--line); background: #fffdf6; border-radius: 8px;
+    font-size: 17px; white-space: nowrap; color: var(--ink);
+  }
+  button.tok { font: inherit; cursor: pointer; }
+  button.tok:hover { border-color: var(--gold); }
+  button.tok.selected { outline: 2px solid var(--cinnabar); outline-offset: 1px; }
+  .tok-mark { display: block; min-height: 18px; margin-top: 3px; color: var(--cinnabar); font-size: 12px; line-height: 1.2; }
+  .gap-btn {
+    flex: none; width: 30px; margin: 0 2px; border: 1px dashed var(--line);
+    border-radius: 7px; background: #f7f0df; color: var(--ink-3);
+    font-size: 15px; line-height: 1; cursor: pointer; transition: .15s ease;
+  }
+  .gap-btn:hover { border-color: var(--gold); background: #fff8e8; color: var(--cinnabar); }
+  .gap-btn.cut { border-style: solid; border-color: var(--cinnabar); background: #fff3ef; color: var(--cinnabar); font-weight: 700; }
+  .gap-btn.ok { border-style: solid; border-color: var(--ok); background: var(--ok-bg); color: var(--ok); }
+  .gap-btn.bad { border-style: solid; border-color: var(--bad); background: var(--bad-bg); color: var(--bad); }
+  .tok.ok { border-color: var(--ok); background: var(--ok-bg); }
+  .tok.bad { border-color: var(--bad); background: var(--bad-bg); }
+  .gap-box.ok { background: var(--ok-bg); border-radius: 8px; }
+  .gap-box.bad { background: var(--bad-bg); border-radius: 8px; }
+  .cut-list { display: flex; flex-wrap: wrap; gap: 10px; margin: 4px 0 14px; }
+  .cut-editor {
+    display: flex; align-items: center; gap: 6px; padding: 6px 10px;
+    border: 1px solid var(--line-2); background: var(--paper-2); border-radius: 8px;
+    font-size: 12px; color: var(--ink-2);
+  }
+  select {
+    font: inherit; font-size: 12px; color: var(--ink); background: #fffdf7;
+    border: 1px solid var(--line); border-radius: 6px; padding: 3px 6px;
+  }
+  .layer-preview { margin-top: 8px; display: grid; gap: 8px; }
+  .layer-row { display: flex; align-items: center; gap: 8px; }
+  .layer-tag { flex: none; width: 48px; color: var(--ink-3); font-size: 12px; text-align: right; }
+  .segments { flex: 1; display: flex; align-items: stretch; min-width: 0; overflow-x: auto; }
+  .segment {
+    flex: 1 1 0; min-width: 44px; padding: 6px 8px; border: 1px dashed var(--line);
+    background: rgba(255, 253, 246, .7); color: var(--ink); font-size: 14px;
+    text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  .segment:first-child { border-radius: 6px 0 0 6px; }
+  .segment:last-child { border-radius: 0 6px 6px 0; }
+  .rel {
+    flex: none; align-self: center; margin: 0 3px; padding: 2px 6px; border-radius: 4px;
+    background: var(--bad-bg); color: var(--cinnabar); font-size: 11px; white-space: nowrap;
+  }
+  .mark { color: var(--cinnabar); font-size: 12px; margin-left: 4px; }
+  .muted { color: var(--ink-3); }
+  .sentence-grid { display: flex; flex-wrap: wrap; gap: 8px; padding: 8px 0 14px; }
+  .sentence-grid .tok { min-width: 44px; }
+  .pattern-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 10px 0 4px; }
+  .pattern-row label { color: var(--ink-3); font-size: 12px; }
+  .multi { width: 100%; max-width: 420px; }
+  .clause-row { display: flex; align-items: stretch; overflow-x: auto; padding: 8px 0 16px; }
+  .clause {
+    flex: none; max-width: 230px; padding: 8px 10px; border: 1px solid var(--line);
+    background: #fffdf6; border-radius: 8px; font-size: 14px; line-height: 1.55;
+  }
+  .gap-box {
+    flex: none; width: 92px; display: flex; flex-direction: column; align-items: center;
+    justify-content: center; gap: 3px; padding: 0 4px;
+  }
+  .bars { color: var(--cinnabar); font-size: 15px; line-height: 1; min-height: 16px; letter-spacing: 1px; }
+  .gap-box select { width: 82px; }
+  .actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 16px; }
+  .btn {
+    appearance: none; border: 1px solid var(--line); background: var(--paper-2);
+    color: var(--ink); border-radius: 8px; padding: 8px 16px; font: inherit; font-size: 14px;
+    cursor: pointer; transition: .15s ease;
+  }
+  .btn:hover { border-color: var(--gold); }
+  .btn.primary { background: var(--cinnabar); border-color: var(--cinnabar); color: #fff8ef; }
+  .btn.primary:hover { background: var(--cinnabar-2); }
+  .btn:disabled { opacity: .5; cursor: not-allowed; }
+  .feedback { margin-top: 14px; padding: 12px 14px; border-radius: 8px; font-size: 14px; display: none; }
+  .feedback.show { display: block; }
+  .feedback.ok { background: var(--ok-bg); color: var(--ok); border: 1px solid #cfe0c8; }
+  .feedback.bad { background: var(--bad-bg); color: var(--bad); border: 1px solid #e8c8c0; }
+  .feedback b { display: block; margin-bottom: 4px; }
+  .feedback .line { color: var(--ink-2); font-size: 13px; margin-top: 3px; }
+  details { margin-top: 14px; border-top: 1px dashed var(--line); padding-top: 10px; }
+  summary { cursor: pointer; color: var(--jade); font-size: 14px; }
+  #answerBody { margin-top: 8px; color: var(--ink-2); font-size: 13px; line-height: 1.8; }
+  #answerBody code { background: var(--paper-3); padding: 1px 5px; border-radius: 4px; color: var(--cinnabar); }
+  aside.guide {
+    background: rgba(240, 232, 214, .55); border: 1px solid var(--line);
+    border-radius: var(--radius); padding: 16px 16px 14px; font-size: 13px; color: var(--ink-2);
+  }
+  aside.guide h3 { margin: 0 0 8px; font-size: 14px; color: var(--ink); font-weight: 600; }
+  aside.guide p { margin: 0 0 9px; }
+  aside.guide .k { color: var(--cinnabar); }
+  .legend { display: grid; grid-template-columns: 1fr 1fr; gap: 3px 8px; margin: 8px 0 4px; }
+  .legend span { color: var(--ink-2); font-size: 12px; }
+  .legend b { color: var(--cinnabar); font-weight: 500; }
+  @media (max-width: 860px) {
+    main { grid-template-columns: 1fr; }
+    aside.guide { order: -1; }
+    .lab { padding: 18px 12px 40px; }
+    h1 { font-size: 24px; }
+  }
+</style>
+</head>
+<body>
+<div class="lab">
+  <header class="hero">
+    <p class="eyebrow">现代汉语 · 语法 · 分析题</p>
+    <h1>分析题实验室</h1>
+    <p class="lede">“切分批注”并入分析题后的三种做题模式：短语层次、句子成分与句型、多重复句。下面用 7 道样题试交互，不改主题库。</p>
+    <p class="lede" style="font-size:13px;color:#8f8676;">注：此页是早期原型；正式刷题页已改为“整句框＋点首末词画框”的短语交互，以及“点词→符号面板→自动跳词”的句子交互。</p>
+    <nav class="tabs" id="tabs" aria-label="分析题小类">
+      <button class="tab active" data-mode="hierarchy">① 短语层次</button>
+      <button class="tab" data-mode="sentence">② 句子成分与句型</button>
+      <button class="tab" data-mode="complex">③ 多重复句</button>
+    </nav>
+  </header>
+
+  <main>
+    <section class="card">
+      <div class="meta"><span id="qmeta"></span><span id="qprogress"></span></div>
+      <h2 id="qtext"></h2>
+      <p class="hint" id="qhint"></p>
+      <div class="workspace" id="workspace"></div>
+      <div class="actions">
+        <button class="btn primary" id="checkBtn">检查</button>
+        <button class="btn" id="resetBtn">重做</button>
+        <button class="btn" id="nextBtn">下一题</button>
+      </div>
+      <div class="feedback" id="feedback"></div>
+      <details id="answerDetails">
+        <summary>查看参考答案</summary>
+        <div id="answerBody"></div>
+      </details>
+    </section>
+
+    <aside class="guide" id="guide"></aside>
+  </main>
+</div>
+<script src="analysis-lab.js"></script>
+</body>
+</html>
