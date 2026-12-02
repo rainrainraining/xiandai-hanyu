@@ -18,8 +18,12 @@
     term_explain: "名词解释",
     short_answer: "简答",
     analysis: "分析",
-    error_correction: "改错",
-    segmentation: "切分标注"
+    error_correction: "改错"
+  };
+  const ANALYSIS_LABEL = {
+    phrase_hierarchy: "短语层次",
+    sentence_constituent: "句子成分",
+    complex_sentence: "多重复句"
   };
   const CHAPTERS = ["绪论", "语音", "文字", "词汇", "语法", "修辞"];
 
@@ -747,7 +751,7 @@
 
     const meta = el("div", "q-meta");
     meta.appendChild(el("span", "tag", q.chapter + " · " + q.section));
-    meta.appendChild(el("span", "tag type", TYPE_LABEL[q.type] || q.type));
+    meta.appendChild(el("span", "tag type", (TYPE_LABEL[q.type] || q.type) + (q.analysisType ? " · " + (ANALYSIS_LABEL[q.analysisType] || q.analysisType) : "")));
     meta.appendChild(el("span", "tag diff", "难度 " + diffStars(q.difficulty)));
     if (q.knowledgePoint) {
       const nid = qNode[q.id];
@@ -765,7 +769,7 @@
     if (q.type === "single_choice") renderSingle(card, q, answered);
     else if (q.type === "multiple_choice") renderMultiple(card, q, answered);
     else if (q.type === "true_false") renderTrueFalse(card, q, answered);
-    else if (q.type === "segmentation") renderSegmentation(card, q, answered);
+    else if (q.type === "analysis") renderAnalysis(card, q, answered);
     else renderSelfCheck(card, q, answered);
   }
 
@@ -912,71 +916,566 @@
     appendAnalysis(card, q);
   }
 
-  // ---- 切分标注（层次分析 / 复句分析）----
-  function renderSegmentation(card, q, answered) {
-    const wrap = el("div", "seg");
-    const gaps = [];
-    q.segments.forEach((seg, i) => {
-      wrap.appendChild(el("div", "seg-item", (i + 1) + ". " + seg));
-      if (i < q.segments.length - 1) {
-        const gap = el("div", "seg-gap");
-        gap.appendChild(el("span", "gap-label", "切分点 " + (i + 1) + "："));
-        const lvl = el("select", "gap-lvl");
-        for (let l = 1; l <= (q.maxLevel || 2); l++) {
+  // ---- 分析题（语法专属：短语层次 / 句子成分 / 多重复句）----
+  const SYMBOLS = {
+    subject: { label: "主语", mark: "＝" },
+    predicate: { label: "谓语", mark: "—" },
+    object: { label: "宾语", mark: "～" },
+    attributive: { label: "定语", mark: "（ ）" },
+    adverbial: { label: "状语", mark: "［ ］" },
+    complement: { label: "补语", mark: "〈 〉" },
+    head: { label: "中心语", mark: "·" },
+    independent: { label: "独立语", mark: "△" }
+  };
+
+  const SYMBOL_COLORS = {
+    subject: "#b4552d",
+    predicate: "#2f6b5f",
+    object: "#8a6d1f",
+    attributive: "#5a5a8a",
+    adverbial: "#8a3f5f",
+    complement: "#3f6b8a",
+    head: "#6b5a4a",
+    independent: "#7a7a4a"
+  };
+
+  function renderAnalysis(card, q, answered) {
+    if (answered) {
+      showResult(q, correctSet.has(q.id), formatAnalysisAnswer(q), null);
+      return;
+    }
+
+    const ui = el("div", "analysis-ui");
+    card.appendChild(ui);
+
+    const state = {
+      checked: false,
+      result: null,
+      cuts: {},
+      currentLayer: 1,
+      symbols: q.tokens ? q.tokens.map(() => null) : [],
+      pattern: "",
+      selected: null,
+      activeSymbol: null,
+      boxes: [],
+      anchor: null,
+      boxError: "",
+      cutByBox: new Map()
+    };
+    if (q.analysisType === "phrase_hierarchy") {
+      state.boxes = [{ start: 0, end: q.items.length - 1, relation: "" }];
+    }
+
+    function draw() {
+      ui.innerHTML = "";
+      ui.appendChild(el("div", "an-title", "分析题 · " + (ANALYSIS_LABEL[q.analysisType] || "")));
+      if (q.analysisType === "phrase_hierarchy") drawHierarchy(ui, q, state, draw);
+      else if (q.analysisType === "sentence_constituent") drawSentence(ui, q, state, draw);
+      else drawComplex(ui, q, state, draw);
+
+      const actions = el("div", "actions an-actions");
+      if (!state.checked) {
+        const submit = el("button", "btn primary", "提交批改");
+        submit.addEventListener("click", () => {
+          if (q.analysisType === "phrase_hierarchy") {
+            const conv = hierarchyCuts(q, state.boxes);
+            if (conv.error) {
+              state.boxError = conv.error;
+              draw();
+              return;
+            }
+            state.cuts = {};
+            conv.cuts.forEach((cut) => { state.cuts[cut.gap] = cut; });
+            state.cutByBox = conv.cutByBox;
+            state.boxError = "";
+          }
+          state.result = gradeAnalysis(q, state);
+          state.checked = true;
+          gradeAuto(q, state.result.correct);
+          draw();
+          appendAnalysis(card, q);
+        });
+        actions.appendChild(submit);
+
+        const clear = el("button", "btn", "清空");
+        clear.addEventListener("click", () => {
+          state.cuts = {};
+          state.symbols = q.tokens ? q.tokens.map(() => null) : [];
+          state.pattern = "";
+          state.selected = null;
+          state.activeSymbol = null;
+          state.currentLayer = 1;
+          state.boxes = q.analysisType === "phrase_hierarchy"
+            ? [{ start: 0, end: q.items.length - 1, relation: "" }]
+            : [];
+          state.anchor = null;
+          state.boxError = "";
+          state.cutByBox = new Map();
+          draw();
+        });
+        actions.appendChild(clear);
+      } else {
+        actions.appendChild(el("span", "an-done", "已提交，可切换到下一题继续。"));
+      }
+      ui.appendChild(actions);
+
+      if (state.result) {
+        const fb = el("div", "an-feedback " + (state.result.correct ? "ok" : "bad"));
+        fb.appendChild(el("b", "", state.result.correct ? "全部正确" : "还需调整"));
+        fb.appendChild(document.createTextNode(" " + state.result.summary));
+        ui.appendChild(fb);
+      }
+    }
+
+    draw();
+  }
+
+  function boxSpanText(q, box) {
+    return q.items.slice(box.start, box.end + 1).join("");
+  }
+
+  function boxContains(outer, inner) {
+    return outer.start <= inner.start && outer.end >= inner.end &&
+      !(outer.start === inner.start && outer.end === inner.end);
+  }
+
+  function boxOverlaps(a, b) {
+    return a.start <= b.end && b.start <= a.end;
+  }
+
+  function boxDepth(box, boxes) {
+    let depth = 1;
+    boxes.forEach((other) => {
+      if (other !== box && boxContains(other, box)) depth++;
+    });
+    return depth;
+  }
+
+  function hierarchyCuts(q, boxes) {
+    const n = q.items.length;
+    if (!boxes.some((b) => b.start === 0 && b.end === n - 1)) {
+      return { error: "请保留最外层的整句框。" };
+    }
+
+    const seen = new Set();
+    for (const box of boxes) {
+      const key = box.start + ":" + box.end;
+      if (seen.has(key)) return { error: "有重复的框，请删掉其中一个。" };
+      seen.add(key);
+    }
+
+    for (let i = 0; i < boxes.length; i++) {
+      for (let j = i + 1; j < boxes.length; j++) {
+        const a = boxes[i], b = boxes[j];
+        if (boxOverlaps(a, b) && !boxContains(a, b) && !boxContains(b, a)) {
+          return { error: "框与框不能交叉，只能层层包含或彼此分开。" };
+        }
+      }
+    }
+
+    const cuts = [];
+    const cutByBox = new Map();
+    for (const box of boxes) {
+      if (box.start >= box.end) return { error: "框至少要包住两个词。" };
+      const inside = boxes.filter((o) => o !== box && o.start >= box.start && o.end <= box.end);
+      const immediate = inside.filter((o) => !inside.some((m) =>
+        m !== o && m.start <= o.start && m.end >= o.end &&
+        !(m.start === o.start && m.end === o.end)
+      ));
+      immediate.sort((a, b) => a.start - b.start);
+
+      const groups = [];
+      let cursor = box.start;
+      for (const child of immediate) {
+        for (let t = cursor; t < child.start; t++) {
+          groups.push({ start: t, end: t, box: null });
+        }
+        groups.push({ start: child.start, end: child.end, box: child });
+        cursor = child.end + 1;
+      }
+      for (let t = cursor; t <= box.end; t++) {
+        groups.push({ start: t, end: t, box: null });
+      }
+
+      if (groups.length !== 2) {
+        return { error: "框「" + boxSpanText(q, box) + "」里需要正好两组成分，当前是 " + groups.length + " 组；请把每层都框出来。" };
+      }
+      const [left, right] = groups;
+      if (left.end < left.start || right.end < right.start) {
+        return { error: "框「" + boxSpanText(q, box) + "」的切分不完整。" };
+      }
+      if (!left.box && left.start !== left.end) {
+        return { error: "「" + boxSpanText(q, box) + "」左边还有连续词没有画框。" };
+      }
+      if (!right.box && right.start !== right.end) {
+        return { error: "「" + boxSpanText(q, box) + "」右边还有连续词没有画框。" };
+      }
+      if (!box.relation) {
+        return { error: "请给框「" + boxSpanText(q, box) + "」选择结构关系。" };
+      }
+      if (left.end + 1 !== right.start) {
+        return { error: "框「" + boxSpanText(q, box) + "」的左右两组没有相邻。" };
+      }
+      const gap = left.end + 1;
+      if (cuts.some((c) => c.gap === gap)) {
+        return { error: "有两个框落在同一个切分点上。" };
+      }
+      const cut = { gap, level: boxDepth(box, boxes), relation: box.relation };
+      cuts.push(cut);
+      cutByBox.set(box, cut);
+    }
+
+    cuts.sort((a, b) => a.gap - b.gap);
+    if (cuts.length !== n - 1) {
+      return { error: "还有层次没有画完：需要 " + (n - 1) + " 个内部框，当前只有 " + cuts.length + " 个。" };
+    }
+    return { cuts, cutByBox };
+  }
+
+  function drawHierarchy(ui, q, state, draw) {
+    ui.appendChild(el("div", "an-hint", "像在纸上画框：点第一个词，再点最后一个词，框住一个成分。整句框已自动保留；外层为第 1 层，向内递增；每个框选好结构关系后提交。"));
+
+    const stage = el("div", "an-box-stage");
+    const row = el("div", "an-tokens");
+    const tokenEls = [];
+    q.items.forEach((item, i) => {
+      const token = el("button", "an-token" + (state.anchor === i ? " anchor" : ""), item);
+      token.type = "button";
+      token.disabled = state.checked;
+      token.addEventListener("click", () => {
+        if (state.checked) return;
+        if (state.anchor === null) {
+          state.anchor = i;
+          state.boxError = "";
+          draw();
+          return;
+        }
+        if (state.anchor === i) {
+          state.anchor = null;
+          draw();
+          return;
+        }
+        const start = Math.min(state.anchor, i);
+        const end = Math.max(state.anchor, i);
+        if (state.boxes.some((b) => b.start === start && b.end === end)) {
+          state.boxError = "这个框已经画过了。";
+        } else {
+          const candidate = { start, end, relation: "" };
+          const crossing = state.boxes.some((b) =>
+            boxOverlaps(b, candidate) && !boxContains(b, candidate) && !boxContains(candidate, b)
+          );
+          if (crossing) {
+            state.boxError = "框不能交叉；先画外层，或把内层画在已经框好的部分里。";
+          } else {
+            state.boxes.push(candidate);
+            state.boxError = "";
+          }
+        }
+        state.anchor = null;
+        draw();
+      });
+      row.appendChild(token);
+      tokenEls.push(token);
+    });
+    stage.appendChild(row);
+    ui.appendChild(stage);
+
+    const maxDepth = Math.max(1, ...state.boxes.map((b) => boxDepth(b, state.boxes)));
+    stage.style.paddingTop = (12 + (maxDepth - 1) * 8) + "px";
+    stage.style.paddingBottom = (12 + (maxDepth - 1) * 8) + "px";
+
+    const colors = ["#b4552d", "#2f6b5f", "#8a6d1f", "#5a5a8a", "#8a3f5f"];
+    const sorted = state.boxes.slice().sort((a, b) =>
+      boxDepth(a, state.boxes) - boxDepth(b, state.boxes) || a.start - b.start || b.end - a.end
+    );
+    sorted.forEach((box) => {
+      const depth = boxDepth(box, state.boxes);
+      const startEl = tokenEls[box.start], endEl = tokenEls[box.end];
+      if (!startEl || !endEl) return;
+      const frame = el("div", "an-box-frame");
+      frame.style.left = startEl.offsetLeft + "px";
+      frame.style.width = (endEl.offsetLeft + endEl.offsetWidth - startEl.offsetLeft) + "px";
+      frame.style.top = (4 + (depth - 1) * 8) + "px";
+      frame.style.bottom = (4 + (depth - 1) * 8) + "px";
+      frame.style.borderColor = colors[(depth - 1) % colors.length];
+      if (state.result) {
+        const cut = state.cutByBox.get(box);
+        if (cut) {
+          const mark = state.result.marks[cut.gap];
+          if (mark === true) frame.classList.add("ok");
+          else if (mark === false) frame.classList.add("bad");
+        }
+      }
+      stage.appendChild(frame);
+    });
+
+    const list = el("div", "an-box-list");
+    if (state.boxError) list.appendChild(el("div", "an-box-error", state.boxError));
+    list.appendChild(el("div", "an-box-count", "已画 " + state.boxes.length + " 个框；整句框已自动保留。"));
+
+    sorted.forEach((box) => {
+      const depth = boxDepth(box, state.boxes);
+      const row = el("div", "an-box-row");
+      const badge = el("span", "an-box-badge", "第 " + depth + " 层");
+      badge.style.color = colors[(depth - 1) % colors.length];
+      row.appendChild(badge);
+      row.appendChild(el("span", "an-box-span", boxSpanText(q, box)));
+
+      const rel = document.createElement("select");
+      rel.className = "an-select an-box-rel";
+      rel.disabled = state.checked;
+      const blank = document.createElement("option");
+      blank.value = "";
+      blank.textContent = "选择关系";
+      rel.appendChild(blank);
+      q.relations.forEach((relation) => {
+        const option = document.createElement("option");
+        option.value = relation;
+        option.textContent = relation;
+        rel.appendChild(option);
+      });
+      rel.value = box.relation;
+      rel.addEventListener("change", () => {
+        box.relation = rel.value;
+        state.boxError = "";
+      });
+      row.appendChild(rel);
+
+      if (!(box.start === 0 && box.end === q.items.length - 1)) {
+        const del = el("button", "an-box-del", "删除");
+        del.type = "button";
+        del.disabled = state.checked;
+        del.addEventListener("click", () => {
+          state.boxes = state.boxes.filter((b) => b !== box);
+          state.boxError = "";
+          draw();
+        });
+        row.appendChild(del);
+      }
+      list.appendChild(row);
+    });
+    ui.appendChild(list);
+  }
+
+  function drawSentence(ui, q, state, draw) {
+    ui.appendChild(el("div", "an-hint", "点句中的一个词，再点成分符号；标完一个会自动跳到下一个词。最后选择句型。"));
+
+    const grid = el("div", "an-sentence");
+    q.tokens.forEach((token, i) => {
+      const btn = el("button", "an-word" + (state.selected === i ? " selected" : ""));
+      btn.type = "button";
+      btn.disabled = state.checked;
+      const code = state.symbols[i];
+      const sym = code ? SYMBOLS[code] : null;
+      if (sym) {
+        btn.classList.add("has-sym");
+        btn.style.setProperty("--sym-color", SYMBOL_COLORS[code] || "var(--cinnabar)");
+      }
+      btn.appendChild(el("span", "an-word-text", token));
+      if (sym) {
+        const mark = el("span", "an-word-mark", sym.mark);
+        mark.title = sym.label;
+        btn.appendChild(mark);
+        btn.setAttribute("aria-label", token + "，" + sym.label);
+      }
+      if (state.result) {
+        const mark = state.result.marks[i];
+        if (mark === true) btn.classList.add("ok");
+        else if (mark === false) btn.classList.add("bad");
+      }
+      btn.addEventListener("click", () => {
+        if (state.checked) return;
+        state.selected = i;
+        draw();
+      });
+      grid.appendChild(btn);
+    });
+    ui.appendChild(grid);
+
+    if (state.selected !== null) {
+      const panel = el("div", "an-sym-panel");
+      panel.appendChild(el("div", "an-sym-title", "为「" + q.tokens[state.selected] + "」选择成分"));
+      const palette = el("div", "an-sym-grid");
+      Object.entries(SYMBOLS).forEach(([code, meta]) => {
+        const btn = el("button", "an-sym-btn" + (state.symbols[state.selected] === code ? " active" : ""));
+        btn.type = "button";
+        btn.disabled = state.checked;
+        btn.style.setProperty("--sym-color", SYMBOL_COLORS[code] || "var(--cinnabar)");
+        btn.appendChild(el("span", "an-sym-mark", meta.mark));
+        btn.appendChild(el("span", "an-sym-name", meta.label));
+        btn.addEventListener("click", () => {
+          if (state.checked) return;
+          state.symbols[state.selected] = code;
+          state.selected = state.selected + 1 < q.tokens.length ? state.selected + 1 : null;
+          draw();
+        });
+        palette.appendChild(btn);
+      });
+      panel.appendChild(palette);
+
+      const tools = el("div", "an-sym-tools");
+      const clearOne = el("button", "an-sym-mini", "清除本词");
+      clearOne.type = "button";
+      clearOne.disabled = state.checked;
+      clearOne.addEventListener("click", () => {
+        state.symbols[state.selected] = null;
+        draw();
+      });
+      tools.appendChild(clearOne);
+      const clearAll = el("button", "an-sym-mini", "清除全部");
+      clearAll.type = "button";
+      clearAll.disabled = state.checked;
+      clearAll.addEventListener("click", () => {
+        state.symbols = q.tokens.map(() => null);
+        state.selected = null;
+        draw();
+      });
+      tools.appendChild(clearAll);
+      panel.appendChild(tools);
+      ui.appendChild(panel);
+    } else {
+      const legend = el("div", "an-sym-legend");
+      Object.entries(SYMBOLS).forEach(([code, meta]) => {
+        const item = el("span", "an-sym-legend-item");
+        item.style.setProperty("--sym-color", SYMBOL_COLORS[code] || "var(--cinnabar)");
+        item.appendChild(el("b", "", meta.mark));
+        item.appendChild(document.createTextNode(meta.label));
+        legend.appendChild(item);
+      });
+      ui.appendChild(legend);
+    }
+
+    const pWrap = el("div", "an-pattern");
+    pWrap.appendChild(el("span", "an-label", "句型"));
+    const psel = document.createElement("select");
+    psel.className = "an-select an-pattern-select";
+    psel.disabled = state.checked;
+    const ph = document.createElement("option");
+    ph.value = ""; ph.textContent = "请选择句型";
+    psel.appendChild(ph);
+    q.patterns.forEach((p) => {
+      const o = document.createElement("option");
+      o.value = p; o.textContent = p;
+      psel.appendChild(o);
+    });
+    psel.value = state.pattern;
+    psel.addEventListener("change", () => { state.pattern = psel.value; });
+    pWrap.appendChild(psel);
+    ui.appendChild(pWrap);
+  }
+
+  function levelSign(level) {
+    if (level <= 1) return "|";
+    if (level === 2) return "‖";
+    if (level === 3) return "‖|";
+    return "‖‖";
+  }
+
+  function drawComplex(ui, q, state, draw) {
+    ui.appendChild(el("div", "an-hint", "在相邻分句之间选择层次和逻辑关系；同一层可以有多个切分点。"));
+
+    const row = el("div", "an-clause-row");
+    q.clauses.forEach((clause, i) => {
+      row.appendChild(el("div", "an-clause", clause));
+      if (i < q.clauses.length - 1) {
+        const gap = i + 1;
+        const cut = state.cuts[gap] || { level: 1, relation: "" };
+        const box = el("div", "an-gap-box");
+        if (state.result) {
+          const mark = state.result.marks[gap];
+          if (mark === true) box.classList.add("ok");
+          else if (mark === false) box.classList.add("bad");
+        }
+        const sign = el("div", "an-gap-sign", levelSign(cut.level));
+        box.appendChild(sign);
+
+        const lvl = document.createElement("select");
+        lvl.className = "an-select";
+        lvl.disabled = state.checked;
+        for (let l = 1; l <= q.maxLevel; l++) {
           const o = document.createElement("option");
           o.value = String(l); o.textContent = "第 " + l + " 层";
           lvl.appendChild(o);
         }
-        const rel = el("select", "gap-rel");
-        (q.relations || []).forEach((r) => {
+        lvl.value = String(cut.level);
+        lvl.addEventListener("change", () => {
+          const item = state.cuts[gap] || (state.cuts[gap] = { level: 1, relation: "" });
+          item.level = Number(lvl.value);
+          sign.textContent = levelSign(item.level);
+        });
+        box.appendChild(lvl);
+
+        const rel = document.createElement("select");
+        rel.className = "an-select";
+        rel.disabled = state.checked;
+        const ph = document.createElement("option");
+        ph.value = ""; ph.textContent = "关系";
+        rel.appendChild(ph);
+        q.relations.forEach((r) => {
           const o = document.createElement("option");
           o.value = r; o.textContent = r;
           rel.appendChild(o);
         });
-        gap.appendChild(lvl);
-        gap.appendChild(el("span", "gap-x", "｜"));
-        gap.appendChild(rel);
-        wrap.appendChild(gap);
-        gaps.push({ gap, lvl, rel });
+        rel.value = cut.relation;
+        rel.addEventListener("change", () => {
+          const item = state.cuts[gap] || (state.cuts[gap] = { level: 1, relation: "" });
+          item.relation = rel.value;
+        });
+        box.appendChild(rel);
+        row.appendChild(box);
       }
     });
-    card.appendChild(wrap);
+    ui.appendChild(row);
+  }
 
-    if (!answered) {
-      const actions = el("div", "actions");
-      const submit = el("button", "btn primary", "提交批改");
-      submit.addEventListener("click", () => {
-        const allCorrect = gradeSegmentation(q, gaps);
-        gradeAuto(q, allCorrect);
-        submit.disabled = true;
-        gaps.forEach((g) => { g.lvl.disabled = true; g.rel.disabled = true; });
-        const fb = el("div", "feedback " + (allCorrect ? "ok" : "bad"));
-        fb.appendChild(el("b", "", allCorrect ? "全部正确" : "有误，请看正确答案"));
-        fb.appendChild(document.createTextNode(formatSegAnswer(q)));
-        card.appendChild(fb);
-        appendAnalysis(card, q);
-      });
-      actions.appendChild(submit);
-      card.appendChild(actions);
-    } else {
-      showResult(q, correctSet.has(q.id), formatSegAnswer(q), null);
+  function gradeAnalysis(q, state) {
+    if (q.analysisType === "sentence_constituent") {
+      const marks = q.answer.symbols.map((sym, i) => state.symbols[i] === sym);
+      const ok = marks.filter(Boolean).length;
+      const patternOk = state.pattern === q.answer.pattern;
+      return {
+        correct: ok === q.tokens.length && patternOk,
+        marks,
+        summary: "成分 " + ok + "/" + q.tokens.length + " 正确；句型" + (patternOk ? "正确" : "不正确")
+      };
     }
-  }
 
-  function gradeSegmentation(q, gaps) {
-    let allCorrect = true;
-    gaps.forEach((g, i) => {
-      const cut = q.answer.cuts[i];
-      const ok = cut && String(cut.level) === g.lvl.value && cut.relation === g.rel.value;
-      g.gap.classList.toggle("ok", !!ok);
-      g.gap.classList.toggle("bad", !ok);
-      if (!ok) allCorrect = false;
+    const marks = {};
+    let ok = 0;
+    let extra = 0;
+    q.answer.cuts.forEach((cut) => {
+      const got = state.cuts[cut.gap];
+      const good = !!got && got.level === cut.level && got.relation === cut.relation;
+      marks[cut.gap] = good;
+      if (good) ok++;
     });
-    return allCorrect;
+    Object.keys(state.cuts).forEach((key) => {
+      if (!q.answer.cuts.some((cut) => String(cut.gap) === String(key))) {
+        marks[key] = false;
+        extra++;
+      }
+    });
+    const total = q.answer.cuts.length;
+    return {
+      correct: ok === total && extra === 0,
+      marks,
+      summary: "层次点 " + ok + "/" + total + " 正确" + (extra ? "；多标 " + extra + " 处" : "")
+    };
   }
 
-  function formatSegAnswer(q) {
-    return (q.answer.cuts || []).map((c) => "切分点 " + c.gap + "：第 " + c.level + " 层 · " + c.relation).join("；");
+  function formatAnalysisAnswer(q) {
+    if (q.analysisType === "sentence_constituent") {
+      const parts = q.tokens.map((t, i) => {
+        const sym = q.answer.symbols[i] ? SYMBOLS[q.answer.symbols[i]] : null;
+        return t + (sym ? "（" + sym.label + "）" : "（无成分）");
+      });
+      return "成分：" + parts.join("；") + "　·　句型：" + q.answer.pattern;
+    }
+    return q.answer.cuts
+      .slice()
+      .sort((a, b) => a.gap - b.gap)
+      .map((c) => "切分点 " + c.gap + "：第 " + c.level + " 层 · " + c.relation)
+      .join("；");
   }
 
   // ---- 判分与记录 ----
@@ -1008,12 +1507,11 @@
     appendAnalysis(card, q);
   }
   function appendAnalysis(card, q) {
-    if (q.analysis) {
-      const an = el("div", "analysis", "");
-      an.appendChild(el("b", "", "解析"));
-      an.appendChild(document.createTextNode(" " + q.analysis));
-      card.appendChild(an);
-    }
+    if (!q.analysis) return;
+    const an = el("div", "analysis", "");
+    an.appendChild(el("b", "", "解析"));
+    an.appendChild(document.createTextNode(" " + q.analysis));
+    card.appendChild(an);
   }
 
   // ---- 初始化 ----
